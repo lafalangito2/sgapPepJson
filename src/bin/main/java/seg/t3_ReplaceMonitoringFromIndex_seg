@@ -1,0 +1,197 @@
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.File;
+import java.util.*;
+
+public class t3_ReplaceMonitoringFromIndex_seg {
+
+    public static void main(String[] rawArgs) throws Exception {
+        String[] args = cleanArgs(rawArgs);
+
+        boolean debug = false;
+        List<String> positional = new ArrayList<>();
+        for (String a : args) {
+            if ("--debug".equalsIgnoreCase(a)) debug = true;
+            else positional.add(a);
+        }
+
+        if (positional.size() < 3) {
+            System.err.println("Uso: java ReplaceMonitoringFromIndex [--debug] <dataset_transformado.json> <index_con_nid.json> <out_dataset.json>");
+            System.exit(1);
+        }
+
+        String datasetPath = positional.get(0);
+        String indexPath = positional.get(1);
+        String outPath = positional.get(2);
+
+        ObjectMapper mapper = new ObjectMapper()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+        // 1) Dataset fuentes abiertas: ARRAY de objetos
+        List<Map<String, Object>> dataset = mapper.readValue(
+                new File(datasetPath),
+                new TypeReference<List<Map<String, Object>>>() {}
+        );
+
+        // 2) Index con nid: MAP grande (clave -> objeto)
+        Map<String, Map<String, Object>> indexRoot = mapper.readValue(
+                new File(indexPath),
+                new TypeReference<Map<String, Map<String, Object>>>() {}
+        );
+
+        // 3) Construir mapa nid -> monitoringNuevo (List<Map<String,Object>>)
+        Map<String, List<Map<String, Object>>> nidToMonitoring = buildMonitoringIndex(indexRoot);
+
+        int total = 0;
+        int replaced = 0;
+        int missingIndex = 0;
+
+        for (Map<String, Object> rec : dataset) {
+            total++;
+
+            String nid = asString(rec.get("nid"));
+            if (nid == null) {
+                // En el dataset original suele venir como número en "nid", si no estuviera:
+                nid = asString(rec.get("nid")); // (queda igual, por claridad)
+            }
+            if (nid == null) {
+                // si no hay nid, no podemos mergear
+                continue;
+            }
+            nid = nid.trim();
+
+            // Reemplazar monitoring
+            List<Map<String, Object>> newMon = nidToMonitoring.get(nid);
+            if (newMon == null) {
+                missingIndex++;
+                // Reglas: "eliminar y reemplazar". Si no existe, lo dejamos vacío
+                rec.put("monitoring", new ArrayList<>());
+            } else {
+                rec.put("monitoring", newMon);
+                replaced++;
+            }
+        }
+
+        // 4) Guardar
+        File outFile = new File(outPath);
+        File parent = outFile.getParentFile();
+        if (parent != null) parent.mkdirs();
+
+        mapper.writerWithDefaultPrettyPrinter().writeValue(outFile, dataset);
+
+        if (debug) {
+            System.out.println("DEBUG: dataset registros = " + total);
+            System.out.println("DEBUG: monitoring reemplazado = " + replaced);
+            System.out.println("DEBUG: sin match en index (monitoring=[]) = " + missingIndex);
+            System.out.println("DEBUG: index nids = " + nidToMonitoring.size());
+        }
+
+        System.out.println("OK. Generado: " + outPath);
+    }
+
+    // ----------------------------
+    // Construcción monitoring desde index_con_nid
+    // ----------------------------
+    private static Map<String, List<Map<String, Object>>> buildMonitoringIndex(
+            Map<String, Map<String, Object>> indexRoot
+    ) {
+        Map<String, List<Map<String, Object>>> out = new HashMap<>();
+
+        for (Map.Entry<String, Map<String, Object>> e : indexRoot.entrySet()) {
+            Map<String, Object> obj = e.getValue();
+            if (obj == null) continue;
+
+            String nid = asString(obj.get("nid"));
+            if (nid == null) continue;
+            nid = nid.trim();
+
+            List<Map<String, Object>> monitoring = new ArrayList<>();
+
+            addFromSection(monitoring, obj.get("convocatoria"), "convocatoria");
+            addFromSection(monitoring, obj.get("cuestionarios_plantillas"), "cuestionarios_plantillas");
+            addFromSection(monitoring, obj.get("seguimiento"), "seguimiento");
+
+            // Opcional: dedupe por (title + uri)
+            monitoring = dedupeMonitoring(monitoring);
+
+            out.put(nid, monitoring);
+        }
+
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void addFromSection(List<Map<String, Object>> monitoring, Object listObj, String source) {
+        if (!(listObj instanceof List<?> list)) return;
+
+        for (Object itemObj : list) {
+            if (!(itemObj instanceof Map<?, ?> raw)) continue;
+            Map<String, Object> item = (Map<String, Object>) raw;
+
+            String name = asString(item.get("name"));
+            String url = asString(item.get("url"));
+
+            if (isBlank(name) && isBlank(url)) continue;
+
+            Map<String, Object> monItem = new LinkedHashMap<>();
+            monItem.put("title", name);
+            monItem.put("questionnaire", null); // no existe en index, lo dejamos null
+            monItem.put("source", source);
+
+            if (!isBlank(url)) {
+                Map<String, Object> fld = new LinkedHashMap<>();
+                fld.put("uri", url);
+                monItem.put("field_link_doc_url", fld);
+            }
+
+            monitoring.add(monItem);
+        }
+    }
+
+    private static List<Map<String, Object>> dedupeMonitoring(List<Map<String, Object>> in) {
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        List<Map<String, Object>> out = new ArrayList<>();
+
+        for (Map<String, Object> m : in) {
+            String title = asString(m.get("title"));
+            String uri = null;
+            Object fld = m.get("field_link_doc_url");
+            if (fld instanceof Map<?, ?> fm) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> fmm = (Map<String, Object>) fm;
+                uri = asString(fmm.get("uri"));
+            }
+            String key = (title == null ? "" : title.trim()) + "||" + (uri == null ? "" : uri.trim());
+            if (seen.add(key)) out.add(m);
+        }
+
+        return out;
+    }
+
+    // ----------------------------
+    // Helpers
+    // ----------------------------
+    private static String[] cleanArgs(String[] raw) {
+        List<String> cleaned = new ArrayList<>();
+        for (String a : raw) {
+            if (a == null) continue;
+            String s = a.trim();
+            if (s.isEmpty()) continue;
+            if (s.equals("\\")) continue;
+            cleaned.add(s);
+        }
+        return cleaned.toArray(new String[0]);
+    }
+
+    private static String asString(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o);
+        return "null".equalsIgnoreCase(s) ? null : s;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+}

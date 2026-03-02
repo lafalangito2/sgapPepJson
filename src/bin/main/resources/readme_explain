@@ -1,0 +1,210 @@
+
+que necesitamos?
+
+index.json => javier, scraping de la web IAAP
+
+dataset-opendata.json => proviene de fuentes abiertas - json que se usa para importar
+
+procesos_selectivos_unificado.json => para la incorporacion del ws45 - ultimas clases el archivo 
+
+
+
+====================================================================================
+Primero:AddNidFromKey
+
+		hemos de sacar el nid del index de Javi.
+
+		entrada index.json.
+		Salida index_con_nid.json
+		
+		
+
+======================================================================================
+
+
+Segundo: ProcesosSelectivosOepTransformer 
+
+		Transformar el archivo de fuentes abiertas para casarlo con las OEP.  
+
+	 	Acceso = “Estabilización”:
+
+			2017 → 2017-ESTABILIZACIÓN + 2017-ESTABILIZACIÓN-TREBEP
+			
+			2019 → 2019-ESTABILIZACIÓN + 2019-ESTABILIZACIÓN-TREBEP
+			
+			2022 → 2022-ESTABILIZACIÓN
+			
+			2023 → 2023-ESTABILIZACIÓN
+			
+		Acceso ≠ “Estabilización”:
+			
+			2024 → 2024 + 2024-TREBEP
+ 
+ 
+--debug /home/ojr001/desa/pepjson/src/main/resources/dataset-opendata.json /home/ojr001/desa/pepjson/output/datasetset-opendata-transformado.json
+ 
+ Entrada: datasetset-opendata.json
+ Salida: datasetset-opendata-transformado.jsonn
+ 
+ 
+ ===================================================================
+ Tercero: ReplaceMonitoringFromIndex 
+ 
+ 	quitamos el monitoring del documento de datos de fuentes abiertos
+
+
+	ademas vamos a complementar el call de fuentes de datos abiertos con el convocatia del index.
+ 	
+--debug /home/ojr001/desa/pepjson/output/datasetset-opendata-transformado.json /home/ojr001/desa/pepjson/output/index_con_nid.json /home/ojr001/desa/pepjson/output/dataset-opendata-transEvoMonitoring.json
+ 	 
+ 	 entrada:	/procesos-selectivos/output/datasetset-opendata-transformado.json
+			    index_con_nid.json 
+			    
+	salida: /procesos-selectivos/output/dataset-opendata-transEvoMonitoring.json
+	
+	
+===================================================================
+Cuarto:	DatasetStatusCleaner 
+	
+	vamos a limpiar el status de la ultima etapa de iaap
+	
+	
+Elimina registros cuyo status sea:
+
+cualquier variante de “unificado con …” (robusto: busca “unificad” + “oep” o “unificado con”, sin distinguir mayúsculas/acentos)
+
+“Pendiente de convocatoria”
+
+Normaliza los textos de status (y también el status del parent, si existe) con estas reglas:
+
+"Finalizada gestión ..." → "Cierre"
+
+"En plazo de presentación autobaremo" → "En plazo de presentación de autobaremo"
+
+"Lista definitiva de personas adjudicatarias" → "Listado definitivo de personas adjudicatarias"
+
+"Lista provisional de personas adjudicatarias" → "Listado provisional de personas adjudicatarias"
+
+"Lista provisional de personas admitidas y excluidas" → "Listado provisional de personas admitidas y excluidas"
+
+"Lista provisional de personas que aprueban el ejercicio" → "Listado provisional de personas que aprueban el ejercicio"
+
+
+
+	
+	La entrada es:
+    /procesos-selectivos/output/dataset-opendata-transEvoMonitoring.json
+	
+	producimos:
+	/procesos-selectivos/output/dataset-opendata-transEvoMonitoringClean.json
+
+	
+	
+===================================================================
+Quinto:	DatasetCuerpoEspecialidadAdder  	 
+
+vamos a transformar el json, añadiendo cuerpo y especialidad.
+Por ejemplo:
+"cuerpo": "A1.1",
+"especialidad": "1030"
+
+
+los laborales tb.
+
+ademas convierte call en array -- solicitado por RAUL.
+
+
+la entrada:
+/procesos-selectivos/output/dataset-opendata-transEvoMonitoringClean.json
+la salida:
+/procesos-selectivos/output/dataset-opendata-transEvoMonitoringCleanAddCuerpoEsp.json
+
+
+=========================================================================
+Sexto:
+
+TRABAJAR EL FICHERO DE WS45
+
+vamos a meter los datos del ws45 que no tenemos en la importación actual
+Tenemos que preparar el archivo.
+
+Entre elos:
+los documentos que tengan que ver con ofert y Resolución
+los procedimientos selectivos que nos son gestionados por el IAAP
+
+
+Para ello tenemos que meter cuerpo y especialidad para poder hacer el merge.
+Tambien vamos a sacar en enlace de la convocatoria del campo "convocatoria"
+
+ProcesosSelectivosUnificadoTransformer
+
+genera cuerpo y especialidad y normaliza los años de oep, para luego poder cruzar.
+Ademas generamos una vez mas la convocatoria TRANSFORMANDO UN TESTO DEL TIPO: TEXTO dentro de "convocatoria" AL ENLACE.
+
+
+--debug /home/ojr001/desa/pepjson/output/procesos_selectivos_unificado_TRANSFORMADO.json 
+/home/ojr001/desa/pepjson/output/procesos_selectivos_unificado_TransEstructura.json
+
+
+se ejecuta como:
+
+--debug /home/ojr001/desa/pepjson/src/main/resources/procesos_selectivos_unificado.json /home/ojr001/desa/pepjson/output/procesos_selectivos_unificado_TRANSFORMADO.json
+
+
+
+===========================================================================================
+
+
+Septimo clase de control de oeps que no están bien. -- solo comprobación
+
+/procesos-selectivos/src/main/java/OepYearsMismatchExtractor.java
+
+==========================================================================================
+
+
+Octavo: vamos a meter 
+cogiendo como punto de partida:
+/procesos-selectivos/output/procesos_selectivos_unificado_TRANSFORMADO.json
+
+hemos de generar un json que sea compatible con el que cargan los compis. que es el de funtes abiertas.
+
+la clase:
+
+
+/procesos-selectivos/src/main/java/ws45tojsonAdd.java
+
+transforma json de Javi, que viene del ws45 a una estructura como el de fuentes abiertas.
+ahora hemos de coger ese archivo
+
+/procesos-selectivos/output/procesos_selectivos_unificado_TRANs_NUEVAsTURCTURA.json
+
+y meterlo en el archivo de subida.
+
+Entre elos:
+los documentos que tengan que ver con ofert y Resolución
+los procedimientos selectivos que nos son gestionados por el IAAP
+
+
+===========================================================================================================
+NOVENO:
+
+Anexamos la información haciendo merge por cuerpo, especialidad y oep.
+
+==========================================================================================================
+
+DECIMO:
+
+CHECKEAMOS WS45
+
+
+======================================================================================
+
+UNDECIMO:
+
+Upgrade de el estado de la taxonomia de estado
+
+======================================================================================
+
+
+
+ 

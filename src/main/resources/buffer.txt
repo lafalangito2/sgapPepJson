@@ -1,0 +1,291 @@
+public class PipelineRunner {
+
+    public static void main(String[] args) {
+        run("t1_AddNidFromKey", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/src/main/resources/index.json",
+                "/home/ojr001/desa/pepjson/output/s1_index_con_nid.json",
+                "\n ===  AÑADIENDO NID AL ARCHIVO DEL IAAP=== \n"
+        }, args1 -> {
+			try {
+				t1_AddNidFromKey.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t2_ProcesosSelectivosOepTransformer", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/src/main/resources/dataset-opendata.json",
+                "/home/ojr001/desa/pepjson/output/s2_datasetset-opendata-transformado.json",
+                "\n === TRANSFORMANDO ARCHIVO FUENTES ABIERTAS OEPs   === \n"
+        }, args1 -> {
+			try {
+				t2_ProcesosSelectivosOepTransformer.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t3_ReplaceMonitoringFromIndex", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/output/s2_datasetset-opendata-transformado.json",
+                "/home/ojr001/desa/pepjson/output/s1_index_con_nid.json",
+                "/home/ojr001/desa/pepjson/output/s3_dataset-opendata-transEvoMonitoring.json",
+                "\n ===  AÑADIENDO A FUENES ABIERTAS EL MONITORING DEL IAAP Y EL CALL DEL IAAP === \n"
+        }, args1 -> {
+			try {
+				t3_ReplaceMonitoringFromIndex.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t4_DatasetStatusCleaner", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/output/s3_dataset-opendata-transEvoMonitoring.json",
+                "/home/ojr001/desa/pepjson/output/s4_dataset-opendata-transEvoMonitoringClean.json",
+                "\n === ACTUALIZANDO EL ESTADO DEL ARCHVIO DE FUENTES ABIERTAS === \n"
+        }, args1 -> {
+			try {
+				t4_DatasetStatusCleaner.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t5_DatasetCuerpoEspecialidadAdder", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/output/s4_dataset-opendata-transEvoMonitoringClean.json",
+                "/home/ojr001/desa/pepjson/output/s5_dataset-opendata-transEvoMonitoringCleanAddCuerpoEsp.json",
+                "\n === AÑADIMOS CUERPO Y ESPECIALIDAD AL JSON Y LAS OEPS EN ARRAY=== \n"
+        }, args1 -> {
+			try {
+				t5_DatasetCuerpoEspecialidadAdder.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t6_ProcesosSelectivosUnificadoTransformer", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/src/main/resources/procesos_selectivos_unificado.json",
+                "/home/ojr001/desa/pepjson/output/s6_procesos_selectivos_unificado_TRANSFORMADO.json",
+                "\n ===  INCORPORAMOS LOS DATOS DEL WS45 QUE NOS FALTAN - PS NO GESTIONADOS POR EL IAAP - Y CONVOCATORIA!!! === \n"
+        }, args1 -> {
+			try {
+				t6_ProcesosSelectivosUnificadoTransformer.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t7_OepYearsMismatchExtractor", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/output/s6_procesos_selectivos_unificado_TRANSFORMADO.json",
+                "/home/ojr001/desa/pepjson/output/s7_procesos_selectivos_unificado_OEP_MISMATCHES.json"
+        }, args1 -> {
+			try {
+				t7_OepYearsMismatchExtractor.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t8_ws45tojsonParaAdd", new String[]{
+                "--debug",
+                "/home/ojr001/desa/pepjson/output/s6_procesos_selectivos_unificado_TRANSFORMADO.json",
+                "/home/ojr001/desa/pepjson/output/s8_procesos_selectivos_unificado_TransEstructura.json"
+        }, args1 -> {
+			try {
+				t8_ws45tojsonParaAdd.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+     
+    
+        
+        
+        
+        
+        run("t9_Ws45AnexarInfo", new String[]{
+              /*  "--debug",
+                "/home/ojr001/desa/pepjson/output/proceso_merge.debug.json",
+                "/home/ojr001/desa/pepjson/output/s8_procesos_selectivos_unificado_TransEstructura.json",
+                "/home/ojr001/desa/pepjson/output/s5_dataset-opendata-transEvoMonitoringCleanAddCuerpoEsp.json"
+                */
+        		/*
+        		 *  * Args (positional, required):
+				 *   1) dst_in.json                -> json al que anexar la info (entrada)
+				 *   2) src_in.json                -> json del que cogemos la info (entrada)
+				 *   3) dst_out.json               -> json con la info anexada (salida)
+				 *   4) src_remaining_out.json     -> json del que hemos cogido la info, con elementos consumidos eliminados (salida)
+			 	**/
+        		 
+                "/home/ojr001/desa/pepjson/output/s5_dataset-opendata-transEvoMonitoringCleanAddCuerpoEsp.json", 
+                "/home/ojr001/desa/pepjson/output/s8_procesos_selectivos_unificado_TransEstructura.json",
+                "/home/ojr001/desa/pepjson/output/s9.json",
+                "/home/ojr001/desa/pepjson/output/secondRound.json"
+             
+                
+        }, args1 -> {
+			try {
+				
+				
+				
+				t9_Ws45AnexarInfo.main(args1);
+			
+			
+			
+			
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+      
+        
+        
+        
+        
+        
+        
+        /*
+        Args (positional, required):
+        	 *   1) dst_in.json                -> json destino (entrada)
+        	 *   2) src_in.json                -> json origen (entrada)
+        	 *   3) dst_out.json               -> json destino con anexados (salida)
+        	 *   4) src_remaining_out.json     -> json origen con NO incorporados (salida)
+        	 *   5..N) oep_filters             -> uno o varios filtros OEP.
+        	 *                                  - Cada argumento representa un "grupo" (OR entre grupos)
+        	 *                                  - Dentro de cada argumento se pueden poner varias OEP separadas por coma (AND dentro del grupo)
+        	 *                                  Ejemplos:
+        	 *                                    2023
+        	 *                                    2024,2024-TREBEP
+        	 *                                    (equivale a: incorporar si contiene 2023  OR  (contiene 2024 Y 2024-TREBEP))
+        	 *
+        	 * Optional:
+        	 * -debug <debug.json>          -> reporte detallado
+        	 * */
+        
+        run("t9_Ws45IncorporarLaborales", new String[]{
+
+        	    // 1) dst_in.json  (json al que anexar)
+                "/home/ojr001/desa/pepjson/output/s9.json", 
+
+        	    // 2) src_in.json  (json del que cogemos laborales)
+                "/home/ojr001/desa/pepjson/output/s8_procesos_selectivos_unificado_TransEstructura.json",
+
+        	    // 3) dst_out.json (salida con anexados)
+        	    "/home/ojr001/desa/pepjson/output/s9L.json",
+
+        	    // 4) src_remaining_out.json (resto no incorporado)
+        	    "/home/ojr001/desa/pepjson/output/secondRoundLABO.json",
+
+        	    // ---- filtros OEP ----
+        	    "2023",
+        	    "2024,2024-TREBEP",
+
+        	    // ---- opcional debug ----
+        	    "--debug",
+        	    "/home/ojr001/desa/pepjson/output/debug_s9labo.json"
+        	}, args1 -> {
+        	    try {
+        	      t9_Ws45IncorporarLaborales.main(args1);
+        	    } catch (Exception e) {
+        	        e.printStackTrace();
+        	    }
+        	});
+        
+        
+
+        run("t10_CheckWs45Anexar", new String[]{
+        		   "/home/ojr001/desa/pepjson/output/s9L.json",
+        }, args1 -> {
+			try {
+				t10_CheckWs45Anexar.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+
+        run("t11_UpdateFieldTaxoEstadoStatus", new String[]{
+        		"--debug",
+        		   "/home/ojr001/desa/pepjson/output/s9L.json",
+        		   // "/home/ojr001/desa/pepjson/output/s5_dataset-opendata-transEvoMonitoringCleanAddCuerpoEspConFASES.json"
+        		   "/home/ojr001/desa/pepjson/output/s11.json",
+        }, args1 -> {
+			try {
+			//	t11_UpdateFieldTaxoEstadoStatus.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+        
+        
+
+        run("t12_RevisionConvocatorias", new String[]{
+        			 		"/home/ojr001/desa/pepjson/output/s11.json"
+        }, args1 -> {
+			try {
+		//	t12_RevisionConvocatorias.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+        
+        
+
+        run("t13_Ws45MonitoringDedup", new String[]{
+        		"--debug",
+        		"/home/ojr001/desa/pepjson/output/monitoring_S13_DEBUG.json",
+        		"/home/ojr001/desa/pepjson/output/s11.json", 
+        		"/home/ojr001/desa/pepjson/output/s13_dataset_opendata_transIMPORTAR.json"
+        }, args1 -> {
+			try {
+		//	t13_Ws45MonitoringDedup.main(args1);
+			} catch (Exception e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+		});
+        
+        System.out.println("\n Pipeline terminado OK.");
+    }
+
+    @FunctionalInterface
+    interface MainInvoker {
+        void invoke(String[] args);
+    }
+
+    private static void run(String stepName, String[] stepArgs, MainInvoker invoker) {
+        System.out.println("\n====================================");
+        System.out.println("➡ Ejecutando " + stepName);
+        System.out.println("Args:");
+        for (String a : stepArgs) System.out.println("  " + a);
+
+        long t0 = System.currentTimeMillis();
+        try {
+            invoker.invoke(stepArgs);
+        } catch (Throwable t) {
+            System.err.println("❌ Falló el paso " + stepName);
+            t.printStackTrace();
+            System.exit(1); // corta el pipeline al primer fallo
+        }
+        long t1 = System.currentTimeMillis();
+        System.out.println("" + stepName + " OK (" + (t1 - t0) + " ms)");
+    }
+}

@@ -1,0 +1,366 @@
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.io.File;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * t9_Ws45IncorporarLaborales
+ *
+ * Hace SOLO el anexado al destino de elementos del origen que cumplan la regla de "laborales".
+ * NO hace match ni merge de docs ni nada relacionado con OEP como en la clase anterior.
+ *
+ * Args (positional, required):
+ *   1) dst_in.json                -> json destino (entrada)
+ *   2) src_in.json                -> json origen (entrada)
+ *   3) dst_out.json               -> json destino con anexados (salida)
+ *   4) src_remaining_out.json     -> json origen con NO incorporados (salida)
+ *   5) oep_filter                 -> por ejemplo: 2023  (solo se incorporan elementos que contengan esa OEP)
+ *
+ * Optional:
+ *   --debug <debug.json>          -> reporte detallado
+ *
+ * Regla "laborales":
+ *   - nid < 800
+ *   - cuerpo in {"I","II","III","IV","V","VI"}
+ *   - y (si se pasa oep_filter) el elemento contiene esa OEP en field_taxo_oep/oep
+ */
+public class t9_Ws45IncorporarLaborales {
+
+    private static final Set<String> CUERPOS_LABORALES = new HashSet<>(Arrays.asList(
+            "I", "II", "III", "IV", "V", "VI"
+    ));
+
+    private static final Pattern YEAR_4 = Pattern.compile("(19\\d{2}|20\\d{2})");
+
+    public static void main(String[] args) throws Exception {
+        Args a = Args.parse(args);
+
+        ObjectMapper mapper = new ObjectMapper(new JsonFactory().enable(JsonParser.Feature.ALLOW_COMMENTS));
+
+        ArrayNode dst = (ArrayNode) mapper.readTree(new File(a.dstInPath));
+        ArrayNode src = (ArrayNode) mapper.readTree(new File(a.srcInPath));
+
+        Stats st = new Stats();
+        st.dstInSize = dst.size();
+        st.srcInSize = src.size();
+
+        // Index por nid en destino para evitar duplicados (si no hay nid, no se indexa)
+        Set<Long> dstNids = new HashSet<>();
+        for (JsonNode n : dst) {
+            if (n instanceof ObjectNode) {
+                Long nid = readNid((ObjectNode) n);
+                if (nid != null) dstNids.add(nid);
+            }
+        }
+
+        ArrayNode srcRemaining = mapper.createArrayNode();
+        DebugReport dbg = new DebugReport();
+
+        for (JsonNode n : src) {
+            if (!(n instanceof ObjectNode)) {
+                st.srcNonObjects++;
+                srcRemaining.add(n);
+                continue;
+            }
+
+            ObjectNode o = (ObjectNode) n;
+
+            IncorporateDecision decision = canIncorporate(o, a.oepFilter);
+            if (!decision.ok) {
+                st.notEligible++;
+                if (a.debugPath != null) dbg.notEligible.add(decision.reasonNode(mapper, o));
+                srcRemaining.add(o);
+                continue;
+            }
+
+            // dedupe by nid if present
+            Long nid = readNid(o);
+            if (nid != null && dstNids.contains(nid)) {
+                st.duplicateByNid++;
+                if (a.debugPath != null) dbg.duplicates.add(simpleNode(mapper, o, "DUPLICATE_NID", "nid=" + nid));
+                // si ya esta en destino, lo dejamos en remaining para que se vea (o podrias descartarlo)
+                srcRemaining.add(o);
+                continue;
+            }
+
+            dst.add(o);
+            st.incorporated++;
+            if (nid != null) dstNids.add(nid);
+            if (a.debugPath != null) dbg.incorporated.add(simpleNode(mapper, o, "INCORPORATED", decision.details));
+        }
+
+        st.dstOutSize = dst.size();
+        st.srcRemainingSize = srcRemaining.size();
+
+        mapper.writerWithDefaultPrettyPrinter().writeValue(new File(a.dstOutPath), dst);
+        mapper.writerWithDefaultPrettyPrinter().writeValue(new File(a.srcRemainingOutPath), srcRemaining);
+
+        if (a.debugPath != null) {
+            ObjectNode out = mapper.createObjectNode();
+            out.put("dst_in", a.dstInPath);
+            out.put("src_in", a.srcInPath);
+            out.put("dst_out", a.dstOutPath);
+            out.put("src_remaining_out", a.srcRemainingOutPath);
+            out.put("oep_filter", a.oepFilter);
+
+            out.put("dst_in_size", st.dstInSize);
+            out.put("src_in_size", st.srcInSize);
+            out.put("dst_out_size", st.dstOutSize);
+            out.put("src_remaining_size", st.srcRemainingSize);
+
+            out.put("src_nonObjects", st.srcNonObjects);
+            out.put("incorporated", st.incorporated);
+            out.put("notEligible", st.notEligible);
+            out.put("duplicateByNid", st.duplicateByNid);
+
+            out.set("incorporated_items", mapper.valueToTree(dbg.incorporated));
+            out.set("not_eligible_items", mapper.valueToTree(dbg.notEligible));
+            out.set("duplicate_items", mapper.valueToTree(dbg.duplicates));
+
+            mapper.writerWithDefaultPrettyPrinter().writeValue(new File(a.debugPath), out);
+        }
+
+        // Log minimo a stdout
+        System.out.println("dst_in=" + st.dstInSize + " src_in=" + st.srcInSize +
+                " incorporated=" + st.incorporated + " notEligible=" + st.notEligible +
+                " duplicateByNid=" + st.duplicateByNid +
+                " dst_out=" + st.dstOutSize + " src_remaining=" + st.srcRemainingSize);
+    }
+
+    /** Decide si el elemento cumple la regla de laborales + filtro OEP */
+    private static IncorporateDecision canIncorporate(ObjectNode o, String oepFilter) {
+        Long nid = readNid(o);
+        if (nid == null) return new IncorporateDecision(false, "NO_NID", "missing nid");
+        if (nid >= 800) return new IncorporateDecision(false, "NID_GE_800", "nid=" + nid);
+
+        String cuerpo = readCuerpo(o);
+        if (cuerpo == null || cuerpo.isBlank()) return new IncorporateDecision(false, "NO_CUERPO", "missing cuerpo");
+        cuerpo = cuerpo.trim();
+        if (!CUERPOS_LABORALES.contains(cuerpo)) {
+            return new IncorporateDecision(false, "CUERPO_NOT_LABORAL", "cuerpo=" + cuerpo);
+        }
+
+        if (oepFilter != null && !oepFilter.isBlank()) {
+            Set<String> oeps = extractOeps(o);
+            if (!oeps.contains(oepFilter.trim())) {
+                return new IncorporateDecision(false, "OEP_FILTER_NO_MATCH", "oep_filter=" + oepFilter + " oeps=" + oeps);
+            }
+        }
+
+        return new IncorporateDecision(true, "OK", "nid=" + nid + ", cuerpo=" + cuerpo + ", oep_filter=" + oepFilter);
+    }
+
+    private static Long readNid(ObjectNode o) {
+        JsonNode nid = o.get("nid");
+        if (nid == null) nid = o.get("id");
+        if (nid == null) return null;
+        if (nid.isNumber()) return nid.longValue();
+        if (nid.isTextual()) {
+            try { return Long.parseLong(nid.asText().trim()); } catch (Exception ignore) {}
+        }
+        return null;
+    }
+
+    /**
+     * Lee cuerpo desde:
+     * - "cuerpo" (string)
+     * - "field_taxo_cuerpo" (string o array con {"name"...} / {"cuerpo"...})
+     * - "field_taxo_cuerpo" con {"cuerpo":"II"}
+     */
+    private static String readCuerpo(ObjectNode o) {
+        JsonNode c = o.get("cuerpo");
+        if (c != null && c.isTextual()) return c.asText();
+
+        JsonNode tax = o.get("field_taxo_cuerpo");
+        if (tax == null) return null;
+
+        if (tax.isTextual()) return tax.asText();
+
+        if (tax.isArray()) {
+            ArrayNode a = (ArrayNode) tax;
+            for (JsonNode n : a) {
+                if (n.isObject()) {
+                    JsonNode v = n.get("cuerpo");
+                    if (v != null && v.isTextual()) return v.asText();
+                    v = n.get("name");
+                    if (v != null && v.isTextual()) return v.asText();
+                    v = n.get("value");
+                    if (v != null && v.isTextual()) return v.asText();
+                }
+            }
+        }
+
+        if (tax.isObject()) {
+            JsonNode v = tax.get("cuerpo");
+            if (v != null && v.isTextual()) return v.asText();
+            v = tax.get("name");
+            if (v != null && v.isTextual()) return v.asText();
+        }
+
+        return null;
+    }
+
+    /**
+     * Extrae OEPs como strings (osos) desde:
+     * - field_taxo_oep: [ {"oep":"2023"}, ... ]
+     * - field_taxo_oep: [ "2023", ... ]
+     * - oep: "2023" o arrays/objetos similares
+     */
+    private static Set<String> extractOeps(ObjectNode o) {
+        Set<String> out = new HashSet<>();
+
+        // 1) field_taxo_oep
+        JsonNode f = o.get("field_taxo_oep");
+        collectOepsFromNode(f, out);
+
+        // 2) oep (fallback)
+        JsonNode f2 = o.get("oep");
+        collectOepsFromNode(f2, out);
+
+        // 3) any textual containing years (last resort)
+        if (out.isEmpty() && f != null && f.isTextual()) {
+            addYearsFromText(f.asText(), out);
+        }
+
+        return out;
+    }
+
+    private static void collectOepsFromNode(JsonNode node, Set<String> out) {
+        if (node == null || node.isNull()) return;
+
+        if (node.isTextual()) {
+            addYearsFromText(node.asText(), out);
+            return;
+        }
+
+        if (node.isNumber()) {
+            out.add(String.valueOf(node.intValue()));
+            return;
+        }
+
+        if (node.isArray()) {
+            for (JsonNode n : node) {
+                collectOepsFromNode(n, out);
+            }
+            return;
+        }
+
+        if (node.isObject()) {
+            JsonNode oep = node.get("oep");
+            if (oep != null) {
+                collectOepsFromNode(oep, out);
+                return;
+            }
+            // otros nombres posibles
+            JsonNode name = node.get("name");
+            if (name != null) collectOepsFromNode(name, out);
+            JsonNode value = node.get("value");
+            if (value != null) collectOepsFromNode(value, out);
+        }
+    }
+
+    private static void addYearsFromText(String s, Set<String> out) {
+        if (s == null) return;
+        Matcher m = YEAR_4.matcher(s);
+        while (m.find()) out.add(m.group(1));
+    }
+
+    // ---- Debug helpers ----
+
+    private static ObjectNode simpleNode(ObjectMapper mapper, ObjectNode o, String status, String details) {
+        ObjectNode x = mapper.createObjectNode();
+        x.put("status", status);
+        x.put("details", details);
+        Long nid = readNid(o);
+        if (nid != null) x.put("nid", nid);
+        String cuerpo = readCuerpo(o);
+        if (cuerpo != null) x.put("cuerpo", cuerpo);
+        x.put("oeps", extractOeps(o).toString());
+        return x;
+    }
+
+    // ---- Small DTOs ----
+
+    private static class Stats {
+        int dstInSize;
+        int srcInSize;
+        int dstOutSize;
+        int srcRemainingSize;
+        int srcNonObjects;
+        int incorporated;
+        int notEligible;
+        int duplicateByNid;
+    }
+
+    private static class DebugReport {
+        List<ObjectNode> incorporated = new ArrayList<>();
+        List<ObjectNode> notEligible = new ArrayList<>();
+        List<ObjectNode> duplicates = new ArrayList<>();
+    }
+
+    private static class IncorporateDecision {
+        final boolean ok;
+        final String code;
+        final String details;
+
+        IncorporateDecision(boolean ok, String code, String details) {
+            this.ok = ok;
+            this.code = code;
+            this.details = details;
+        }
+
+        ObjectNode reasonNode(ObjectMapper mapper, ObjectNode o) {
+            ObjectNode x = simpleNode(mapper, o, code, details);
+            return x;
+        }
+    }
+
+    private static class Args {
+        final String dstInPath;
+        final String srcInPath;
+        final String dstOutPath;
+        final String srcRemainingOutPath;
+        final String oepFilter;
+        final String debugPath;
+
+        private Args(String dstInPath, String srcInPath, String dstOutPath, String srcRemainingOutPath, String oepFilter, String debugPath) {
+            this.dstInPath = dstInPath;
+            this.srcInPath = srcInPath;
+            this.dstOutPath = dstOutPath;
+            this.srcRemainingOutPath = srcRemainingOutPath;
+            this.oepFilter = oepFilter;
+            this.debugPath = debugPath;
+        }
+
+        static Args parse(String[] args) {
+            List<String> pos = new ArrayList<>();
+            String debug = null;
+
+            for (int i = 0; i < args.length; i++) {
+                String a = args[i];
+                if ("--debug".equals(a)) {
+                    if (i + 1 >= args.length) throw new IllegalArgumentException("--debug requires a path");
+                    debug = args[++i];
+                } else {
+                    pos.add(a);
+                }
+            }
+
+            if (pos.size() != 5) {
+                throw new IllegalArgumentException(
+                        "Args required: <dst_in.json> <src_in.json> <dst_out.json> <src_remaining_out.json> <oep_filter>. " +
+                        "Optional: --debug <debug.json>"
+                );
+            }
+
+            return new Args(pos.get(0), pos.get(1), pos.get(2), pos.get(3), pos.get(4), debug);
+        }
+    }
+}
